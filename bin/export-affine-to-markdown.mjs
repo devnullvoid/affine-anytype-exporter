@@ -51,6 +51,24 @@ function textValue(value) {
   return '';
 }
 
+function normalizeWhitespace(value) {
+  return textValue(value).replace(/\s+/g, ' ').trim();
+}
+
+function summarizeTitle(value) {
+  const text = normalizeWhitespace(value);
+  if (!text) return '';
+  if (text.length <= 72) return text;
+  const words = text.split(' ');
+  const short = [];
+  for (const word of words) {
+    if (`${short.join(' ')} ${word}`.trim().length > 72 || short.length >= 12) break;
+    short.push(word);
+  }
+  const summary = short.join(' ');
+  return summary ? `${summary}...` : `${text.slice(0, 69)}...`;
+}
+
 function indent(depth) {
   return '  '.repeat(Math.max(0, depth));
 }
@@ -118,6 +136,36 @@ function formatDatabaseCellValue(cell, column) {
   }
 
   return textValue(value);
+}
+
+function blockTextForTitle(block) {
+  if (!block) return '';
+  const flavour = block['sys:flavour'];
+  if (flavour === 'affine:paragraph' || flavour === 'affine:list' || flavour === 'affine:code') {
+    return normalizeWhitespace(block['prop:text']);
+  }
+  if (flavour === 'affine:bookmark') {
+    return normalizeWhitespace(block['prop:title'] || block['prop:url']);
+  }
+  if (flavour === 'affine:database') {
+    return normalizeWhitespace(block['prop:title']);
+  }
+  return '';
+}
+
+function firstMeaningfulText(blockId, blocksById) {
+  const block = blocksById.get(blockId);
+  if (!block) return '';
+
+  const ownText = blockTextForTitle(block);
+  if (ownText) return ownText;
+
+  for (const childId of block['sys:children'] || []) {
+    const childText = firstMeaningfulText(childId, blocksById);
+    if (childText) return childText;
+  }
+
+  return '';
 }
 
 function renderDatabaseSummary(block, blocksById, lines, depth) {
@@ -313,11 +361,21 @@ async function main() {
     }
     if (!pageBlock) continue;
 
-    const title = textValue(pageBlock['prop:title']) || row.doc_id;
+    const explicitTitle = normalizeWhitespace(pageBlock['prop:title']);
+    let inferredTitle = '';
+    for (const childId of pageBlock['sys:children'] || []) {
+      inferredTitle = firstMeaningfulText(childId, blocksById);
+      if (inferredTitle) break;
+    }
+
+    const title = explicitTitle || summarizeTitle(inferredTitle);
+    if (!title) continue;
+
     const fileName = uniqueFileName(sanitizeFileName(title, row.doc_id), fileNamesSeen);
     docsById.set(row.doc_id, {
       docId: row.doc_id,
       title,
+      explicitTitle,
       fileName,
       updatedAt: row.updated_at,
       blocksById,
