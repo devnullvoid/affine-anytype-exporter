@@ -37,6 +37,18 @@ node ./bin/export-affine-to-markdown.mjs /path/to/workspace.affine /path/to/outp
 
 The output directory is replaced on each run.
 
+To also create a zip next to the output directory:
+
+```bash
+node ./bin/export-affine-to-markdown.mjs /path/to/workspace.affine /path/to/output-vault --zip
+```
+
+To control the zip path explicitly:
+
+```bash
+node ./bin/export-affine-to-markdown.mjs /path/to/workspace.affine /path/to/output-vault --zip-file /path/to/export.zip
+```
+
 Example:
 
 ```bash

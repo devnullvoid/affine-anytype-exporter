@@ -10,6 +10,7 @@ This repo exists to convert AFFiNE `.affine` SQLite exports into Markdown/Obsidi
 - Decodes snapshot blobs as Yjs updates
 - Exports one Markdown file per page
 - Writes attachments/blobs into `assets/`
+- Can optionally create a zip archive of the generated vault
 - Converts linked docs to wiki links
 - Converts bookmarks to Markdown links
 - Converts AFFiNE database blocks to Markdown tables when the row model is recoverable

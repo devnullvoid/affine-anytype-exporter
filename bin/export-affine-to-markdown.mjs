@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
+import { createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sqlite3 from 'sqlite3';
 import * as Y from 'yjs';
+import yazl from 'yazl';
 
 function openDb(filename) {
   return new sqlite3.Database(filename, sqlite3.OPEN_READONLY);
@@ -136,6 +138,77 @@ function formatDatabaseCellValue(cell, column) {
   }
 
   return textValue(value);
+}
+
+function parseArgs(argv) {
+  const positionals = [];
+  let shouldZip = false;
+  let zipFile = '';
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--zip') {
+      shouldZip = true;
+      continue;
+    }
+    if (arg === '--zip-file') {
+      zipFile = argv[index + 1] || '';
+      index += 1;
+      continue;
+    }
+    positionals.push(arg);
+  }
+
+  return {
+    input: positionals[0],
+    outputDir: positionals[1],
+    shouldZip,
+    zipFile,
+  };
+}
+
+async function collectFiles(rootDir, currentDir = rootDir) {
+  const entries = await fs.readdir(currentDir, { withFileTypes: true });
+  const files = [];
+
+  for (const entry of entries) {
+    const fullPath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectFiles(rootDir, fullPath)));
+      continue;
+    }
+    if (entry.isFile()) {
+      files.push({
+        fullPath,
+        relativePath: path.relative(rootDir, fullPath).split(path.sep).join('/'),
+      });
+    }
+  }
+
+  return files.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+}
+
+async function createZipArchive(sourceDir, zipPath) {
+  await fs.mkdir(path.dirname(zipPath), { recursive: true });
+  await fs.rm(zipPath, { force: true });
+
+  const zipfile = new yazl.ZipFile();
+  const output = createWriteStream(zipPath);
+  const done = new Promise((resolve, reject) => {
+    output.on('close', resolve);
+    output.on('error', reject);
+    zipfile.outputStream.on('error', reject);
+  });
+
+  zipfile.outputStream.pipe(output);
+
+  const files = await collectFiles(sourceDir);
+  for (const file of files) {
+    zipfile.addFile(file.fullPath, file.relativePath);
+  }
+
+  zipfile.end();
+  await done;
 }
 
 function collectDocProperties(updateBytes) {
@@ -330,11 +403,10 @@ function renderBlock(blockId, blocksById, lines, depth, ctx) {
 }
 
 async function main() {
-  const input = process.argv[2];
-  const outputDir = process.argv[3];
+  const { input, outputDir, shouldZip, zipFile } = parseArgs(process.argv.slice(2));
 
   if (!input || !outputDir) {
-    console.error('Usage: export-affine-to-markdown.mjs <input.affine> <output-dir>');
+    console.error('Usage: export-affine-to-markdown.mjs <input.affine> <output-dir> [--zip] [--zip-file /path/to/archive.zip]');
     process.exit(1);
   }
 
@@ -448,6 +520,12 @@ async function main() {
 
   await dbClose(db);
   console.log(`Exported ${docsById.size} documents and ${blobs.length} blobs to ${outputDir}`);
+
+  if (shouldZip || zipFile) {
+    const targetZip = zipFile || `${outputDir}.zip`;
+    await createZipArchive(outputDir, targetZip);
+    console.log(`Created zip archive at ${targetZip}`);
+  }
 }
 
 await main();
