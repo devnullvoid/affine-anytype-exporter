@@ -138,6 +138,24 @@ function formatDatabaseCellValue(cell, column) {
   return textValue(value);
 }
 
+function collectDocProperties(updateBytes) {
+  const ydoc = new Y.Doc();
+  Y.applyUpdate(ydoc, new Uint8Array(updateBytes));
+  const propertiesByDocId = new Map();
+
+  for (const docId of ydoc.share.keys()) {
+    const map = ydoc.getMap(docId);
+    if (!map?.size) continue;
+    const props = {};
+    for (const [key, value] of map.entries()) {
+      props[key] = value?.toJSON?.() ?? value;
+    }
+    propertiesByDocId.set(docId, props);
+  }
+
+  return propertiesByDocId;
+}
+
 function blockTextForTitle(block) {
   if (!block) return '';
   const flavour = block['sys:flavour'];
@@ -328,10 +346,16 @@ async function main() {
      where doc_id not like 'db$%'
        and doc_id not like 'userdata$%'`
   );
+  const docPropertiesRow = await dbAll(
+    db,
+    `select data from snapshots where doc_id = 'db$docProperties'`
+  );
   const blobs = await dbAll(
     db,
     `select key, data, mime from blobs where deleted_at is null`
   );
+  const docPropertiesById =
+    docPropertiesRow[0]?.data ? collectDocProperties(docPropertiesRow[0].data) : new Map();
 
   await fs.rm(outputDir, { recursive: true, force: true });
   await fs.mkdir(outputDir, { recursive: true });
@@ -362,13 +386,15 @@ async function main() {
     if (!pageBlock) continue;
 
     const explicitTitle = normalizeWhitespace(pageBlock['prop:title']);
+    const docProps = docPropertiesById.get(row.doc_id) || {};
+    const journalTitle = normalizeWhitespace(docProps.journal);
     let inferredTitle = '';
     for (const childId of pageBlock['sys:children'] || []) {
       inferredTitle = firstMeaningfulText(childId, blocksById);
       if (inferredTitle) break;
     }
 
-    const title = explicitTitle || summarizeTitle(inferredTitle);
+    const title = explicitTitle || journalTitle || summarizeTitle(inferredTitle);
     if (!title) continue;
 
     const fileName = uniqueFileName(sanitizeFileName(title, row.doc_id), fileNamesSeen);
