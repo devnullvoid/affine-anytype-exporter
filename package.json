@@ -1,0 +1,17 @@
+{
+  "name": "affine-anytype-exporter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Export AFFiNE .affine SQLite workspaces to Markdown/Obsidian-style vaults for Anytype import.",
+  "bin": {
+    "affine-export": "./bin/export-affine-to-markdown.mjs"
+  },
+  "scripts": {
+    "export": "node ./bin/export-affine-to-markdown.mjs"
+  },
+  "dependencies": {
+    "sqlite3": "^5.1.7",
+    "yjs": "^13.6.27"
+  }
+}
